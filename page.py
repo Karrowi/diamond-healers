@@ -40,29 +40,55 @@ def meter(label,v,vals):
     lv=1+sum(v>sorted(vals)[i] for i in (3,8))
     return '<span class=m>%s <b>%s</b> %s</span>'%(label,'●'*lv+'○'*(3-lv),('light','moderate','heavy')[lv-1])
 def through(b):
-    K=spk.get(b['name'])
+    K=[k for k in spk.get(b['name'],[]) if 'heal' in k]
     if not K:return ''
-    raw=K[0]
-    info='%d kills; first kill %.0f s, %d tank and %d raid points, %d above zero, stated spacing %s s'%(len(K),raw['secs'],len(raw['tank']),len(raw['raid']),sum(v>0 for v in raw['raid']),raw['step'])
-    K=[dict(k,step=k['secs']/max(len(k['tank']),len(k['raid']))) for k in K if k['tank'] or k['raid']]
-    if not K:return '<p>No damage points came back. Data check: '+info+'.</p>'
-    end=int(md(k['secs'] for k in K));out='<h3>Through the fight</h3>'
-    for key,label,avg in (('tank','Tanks',b['dm']['ta']),('raid','Raid',b['dm']['ra'])):
-        cur=[]
-        for x in range(0,end,2):
-            v=[k[key][int(x/k['step'])]/(sum(k[key])/len(k[key]))*avg for k in K if int(x/k['step'])<len(k[key]) and sum(k[key])]
-            cur.append(md(v) if v else 0)
-        if not cur:continue
-        base=sum(cur)/len(cur);mx=max(cur+[base*1.6]) or 1;W=600/len(cur)
-        hot=[];start=None
-        for i,v in enumerate(cur+[0]):
-            if base and v>=1.5*base:start=i if start is None else start
-            elif start is not None:hot.append((start,i));start=None
-        pts=' '.join('%.1f,%.1f'%(i*W+W/2,100-v/mx*95) for i,v in enumerate(cur))
-        bands=''.join('<rect class=hot x="%.1f" width="%.1f" y=0 height=100 />'%(a*W,(z-a)*W) for a,z in hot)
-        times='; '.join('<b>%s to %s</b> (%d s, peak %.1f×)'%(t(a*2),t(z*2),(z-a)*2,max(cur[a:z])/base) for a,z in hot) or 'no window reaches 1.5× normal'
-        out+='<p>%s: typical %s per second, peak %s. Spikes: %s.</p><svg viewBox="0 0 600 100" role=img aria-label="%s damage over time">%s<polyline points="%s"/></svg>'%(label,n(base),n(max(cur)),times,label,bands,pts)
-    return out+'<p><small>Data check: '+info+'.</small></p><p><small>Middle value across the kills at each moment, shaded where it reaches 1.5× the fight average. Spikes that land at different times in different kills get smoothed out.</small></p>'
+    end=int(md(k['secs'] for k in K))
+    live=lambda x:[k for k in K if x<len(k['raid'])]
+    def curve(key):
+        c=[md(k[key][x] for k in live(x)) if live(x) else 0 for x in range(end)]
+        return [sum(c[max(0,i-1):i+2])/len(c[max(0,i-1):i+2]) for i in range(len(c))]
+    tank,raid=curve('tank'),curve('raid');tot=[a+b for a,b in zip(tank,raid)]
+    if not tot or not max(tot):return ''
+    base=sum(tot)/len(tot)
+    hot=[]
+    for i,v in enumerate(tot):
+        if v>=1.5*base:
+            if hot and i-hot[-1][1]<=2:hot[-1][1]=i+1
+            else:hot.append([i,i+1])
+    hot=sorted(sorted(hot,key=lambda h:-max(tot[h[0]:h[1]]))[:4])
+    src=C();tk=C();big=C()
+    for k in K:
+        for name,(amt,mx,tanked) in k['src'].items():src[name]+=amt;tk[name]+=tanked;big[name]=max(big[name],mx)
+    total=sum(src.values()) or 1
+    peak=lambda c,w:max(sum(c[i:i+w])/len(c[i:i+w]) for i in range(len(c)))
+    out='<h3>Damage profile</h3><p>Tanks <b>%s</b>/s · worst 3 s <b>%s</b>/s · biggest tank hit <b>%s</b><br>Raid <b>%s</b>/s · worst 5 s <b>%s</b>/s</p>'%(
+        n(sum(tank)/end),n(peak(tank,3)),n(md(k['hit'] for k in K)),n(sum(raid)/end),n(peak(raid,5)))
+    out+=tab(['Damage source','Share','Mostly hits','Biggest hit'],[[E(a),'%d%%'%round(100*v/total),'tanks' if tk[a]>v/2 else 'raid',n(big[a])] for a,v in src.most_common(5)])
+    W=600/end;mx=max(tot)
+    area=lambda c:'0,100 '+' '.join('%.1f,%.1f'%((i+.5)*W,100-v/mx*95) for i,v in enumerate(c))+' 600,100'
+    out+='<h3>Through the fight</h3><p>Median damage per second. <span style="color:#22e6dd">■ raid</span> <span style="color:#ff7ab6">■ tanks</span>, shaded bars are spikes.</p>'
+    out+='<svg viewBox="0 0 600 100" preserveAspectRatio=none style="height:160px">%s<polygon fill="#22e6dd99" points="%s"/><polygon fill="#ff7ab6cc" points="%s"/></svg><p>0:00 to %s</p>'%(
+        ''.join('<rect fill="#ffb02e44" x="%.1f" width="%.1f" y=0 height=100 />'%(a*W,(z-a)*W) for a,z in hot),area(tot),area(tank),t(end))
+    rows=[];prep={}
+    for a,z in hot:
+        why=C();done={}
+        for k in K:
+            for i in range(a,z):why.update(k['ab'].get(str(i),{}))
+            for i in range(max(0,a-2),z+2):
+                for key,v in k['heal'].get(str(i),{}).items():
+                    spec,spell=key.split('|',1);done.setdefault(spec,C())[spell]+=v
+        cause=', '.join(E(x) for x,_ in why.most_common(2))
+        rows.append(['%s to %s'%(t(a),t(z)),'%d s'%(z-a),'%s/s (%.1f×)'%(n(max(tot[a:z])),max(tot[a:z])/base),cause])
+        for spec,c in done.items():prep.setdefault(spec,[]).append((a,cause,c))
+    if not rows:return out+'<p>No spike reaches 1.5× the average damage.</p>'
+    out+=tab(['Spike starts and ends','Lasts','Peak','Mostly from'],rows)+'<h3>Healers: get ready</h3>'
+    for spec,l in sorted(prep.items()):
+        spells=C()
+        for _,_,c in l:spells.update(c)
+        s_=sum(spells.values()) or 1
+        out+='<p>%s Be ready by <b>%s</b>. In spike windows, top kills healed mostly with %s.</p>'%(chip(short(spec)),', '.join(t(max(0,a-2)) for a,_,_ in l),
+            ', '.join('<b>%s</b> (%d%%)'%(E(x),round(100*v/s_)) for x,v in spells.most_common(3)))
+    return out+'<p><small>From %d speed kills. Spike times shift with kill speed and boss health.</small></p>'%len(K)
 out=''
 for i,b in enumerate(B):
     S={}
@@ -74,7 +100,7 @@ for i,b in enumerate(B):
     guilds=tab(['#','Guild','Time','Healers (HPS)','Tank DTPS','Others DTPS','Deaths'],
      [['<a href="%s">%d</a>'%(E(k['url']),k['rank']),E(k['guild']),t(k['secs']),''.join(chip('%s %s'%(short(p['spec']),n(p['heal']/k['secs']))).replace('#777',col.get(short(p['spec']),'#777')) for p in k['H']),n(k['t']),n(k['r']),k['deaths']] for k in b['K']])
     meters='<p>'+meter('Tank damage',b['td'],[x['td'] for x in B])+meter('Raid damage',b['rd'],[x['rd'] for x in B])+'</p>'
-    out+='<section id=b%d><h2>%s</h2>%s<p><b>Plan %d healers:</b> %s<br>%s. Median kill %s, tanks take %s per second, everyone else %s. Median deaths at the planned count: %g.</p>%s<div class=dd><details><summary>All 25 guilds and their healers</summary>%s</details><details><summary>Damage taken and spikes, all 25 kills</summary>%s</details></div></section>'%(i,E(b['name']),meters,b['plan'],''.join(map(chip,b['comp'])),counts,t(b['dur']),n(b['td']),n(b['rd']),b['deaths'],specs,guilds,through(b) or '<p>Coming later: damage taken across the 25 kills and when it spikes.</p>')
+    out+='<section id=b%d><h2>%s</h2>%s<p><b>Plan %d healers:</b> %s<br>%s. Median kill %s, tanks take %s per second, everyone else %s. Median deaths at the planned count: %g.</p>%s<div class=dd><details><summary>All 25 guilds and their healers</summary>%s</details><details><summary>Damage taken and spikes, all 25 kills</summary>%s</details></div></section>'%(i,E(b['name']),meters,b['plan'],''.join(map(chip,b['comp'])),counts,t(b['dur']),n(b['td']),n(b['rd']),b['deaths'],specs,guilds,through(b) or '<p>Damage detail arrives with the next log pull.</p>')
 css=''':root{color-scheme:light dark;--bg:#f6f3ec;--card:#fffdf8;--fg:#202a27;--line:#d8d0bf;--ac:#2d6b4f}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141a18;--card:#1c2421;--fg:#e8e4d9;--line:#34413c;--ac:#7fd1a8}}
 :root[data-theme=dark]{--bg:#141a18;--card:#1c2421;--fg:#e8e4d9;--line:#34413c;--ac:#7fd1a8}

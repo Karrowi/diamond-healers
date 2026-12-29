@@ -177,39 +177,79 @@ def export():
     snapshot(data)
     print("Wrote forever_report.html")
 
+def all_events(code, fight, kind, start, end):
+    out, at = [], start
+    while at is not None:
+        q = ('{reportData{report(code:%s){events(fightIDs:[%d],dataType:%s,startTime:%f,endTime:%f,limit:10000)'
+             '{data nextPageTimestamp}}}}') % (json.dumps(code), fight, kind, at, end)
+        r = gql(q)["reportData"]["report"]["events"]
+        out += r["data"]
+        at = r["nextPageTimestamp"]
+    return out
+
+def fight_detail(code, fight):
+    q = ('{reportData{report(code:%s){masterData{abilities{gameID name}} fights(fightIDs:[%d]){startTime endTime} '
+         'p:playerDetails(fightIDs:[%d])}}}') % (json.dumps(code), fight, fight)
+    r = gql(q)["reportData"]["report"]
+    start, end = r["fights"][0]["startTime"], r["fights"][0]["endTime"]
+    names = {a["gameID"]: a["name"] for a in r["masterData"]["abilities"]}
+    roles = r["p"]["data"]["playerDetails"]
+    tanks = {m["id"] for m in roles.get("tanks", [])}
+    friends = {m["id"] for group in roles.values() for m in group}
+    healers = {}
+    for m in roles.get("healers", []):
+        spec = (m.get("specs") or [""])[0]
+        if isinstance(spec, dict):
+            spec = spec.get("spec", "")
+        healers[m["id"]] = (spec + " " + m.get("type", "")).strip()
+    n = int((end - start) / 1000) + 1
+    d = {"tank": [0] * n, "raid": [0] * n, "src": {}, "ab": {}, "heal": {}, "hit": 0}
+    for e in all_events(code, fight, "DamageTaken", start, end):
+        t, amount = e.get("targetID"), e.get("amount", 0) + e.get("absorbed", 0)
+        if e.get("type") != "damage" or t not in friends or e.get("sourceID") in friends:
+            continue
+        i = min(n - 1, int((e["timestamp"] - start) / 1000))
+        name = names.get(e.get("abilityGameID"), "Unknown")
+        key = "tank" if t in tanks else "raid"
+        d[key][i] += amount
+        src = d["src"].setdefault(name, [0, 0, 0])
+        src[0] += amount
+        src[1] = max(src[1], amount)
+        if t in tanks:
+            src[2] += amount
+            d["hit"] = max(d["hit"], amount)
+        b = d["ab"].setdefault(str(i), {})
+        b[name] = b.get(name, 0) + amount
+    for e in all_events(code, fight, "Healing", start, end):
+        spec = healers.get(e.get("sourceID"))
+        if spec and e.get("amount"):
+            i = str(min(n - 1, int((e["timestamp"] - start) / 1000)))
+            key = spec + "|" + names.get(e.get("abilityGameID"), "Unknown")
+            b = d["heal"].setdefault(i, {})
+            b[key] = b.get(key, 0) + e["amount"]
+    return d
+
 def spike_data():
-    """Damage over time for the Hyjal speed kills, saved to hyjal_spikes.json"""
+    """Second-by-second damage and healing for the Hyjal speed kills, saved to hyjal_spikes.json"""
     out = {}
     zone = [z for z in cached("bosses", 86400, bosses) if "Hyjal" in z["name"]][0]
     try:
         for e in zone["encounters"]:
-            print("Reading", e["name"])
+            print("Damage detail:", e["name"], flush=True)
             q = "{worldData{encounter(id:%d){fightRankings(metric:speed)}}}" % e["id"]
             ranks = gql(q)["worldData"]["encounter"]["fightRankings"].get("rankings", [])[:25]
             kills = out[e["name"]] = []
             for k in ranks:
                 try:
                     code, fight = k["report"]["code"], int(k["report"]["fightID"])
-                    def make():
-                        a = "fightIDs:[%d]" % fight
-                        q = "{reportData{report(code:%s){p:playerDetails(%s) g:graph(%s,dataType:DamageTaken)}}}" % (json.dumps(code), a, a)
-                        r = gql(q)["reportData"]["report"]
-                        tanks = {m["id"] for m in r["p"]["data"]["playerDetails"].get("tanks", [])}
-                        series = [s for s in r["g"]["data"]["series"] if isinstance(s.get("id"), int) and s["id"] > 0]
-                        def add(group):
-                            return [sum(v) for v in zip(*[s["data"] for s in group])]
-                        return {"step": series[0]["pointInterval"] / 1000,
-                                "tank": add([s for s in series if s["id"] in tanks]),
-                                "raid": add([s for s in series if s["id"] not in tanks])}
-                    d = cached("spike_%s_%d" % (code, fight), None, make)
-                    kills.append(dict(d, secs=k["duration"] / 1000, code=code, fight=fight))
+                    d = cached("ev_%s_%d" % (code, fight), None, lambda: fight_detail(code, fight))
+                    kills.append(dict(d, secs=k["duration"] / 1000))
                 except (KeyError, TypeError, ValueError, IndexError, AttributeError) as err:
                     print("  skipped one log:", repr(err))
     except RuntimeError as err:
         print("Stopped early:", err)
     with open(os.path.join(HERE, "hyjal_spikes.json"), "w") as f:
         json.dump(out, f)
-    print("Wrote hyjal_spikes.json")
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
