@@ -1,0 +1,136 @@
+import json,collections,os,time
+D=json.load(open('data.json'))
+from statistics import median as md
+import html
+C=collections.Counter; E=html.escape
+short=lambda s:{'Restoration Druid':'R.Druid','Restoration Shaman':'R.Shaman','Holy Priest':'H.Priest','Discipline Priest':'Disc','Holy Paladin':'H.Paladin'}.get(s,s)
+col={'R.Druid':'#a8530a','R.Shaman':'#2459b0','H.Priest':'#596273','Disc':'#5546b0','H.Paladin':'#a8336f'}
+chip=lambda s:'<i style="--c:%s">%s</i>'%(col.get(s,'#777'),E(s))
+n=lambda v:format(round(v),',')
+t=lambda s:'%d:%02d'%divmod(round(s),60)
+def tab(h,rows):return '<div class=w><table><tr>'+''.join('<th>%s'%x for x in h)+''.join('<tr>'+''.join('<td>%s'%c for c in r) for r in rows)+'</table></div>'
+B=[]
+for e in D['/api/bosses'][0]['encounters']:
+    K=D['/api/boss?id=%d'%e['id']]['kills']
+    for k in K:
+        k['H']=[p for p in k['players'] if p['role']=='healers']
+        k['c']=tuple(sorted(short(p['spec']) for p in k['H']));k['n']=len(k['H'])
+        for role,f in (('t',lambda p:p['role']=='tanks'),('r',lambda p:p['role']!='tanks')):
+            k[role]=sum(p['taken'] for p in k['players'] if f(p))/k['secs']
+    avg=lambda f:sum(map(f,K))/len(K)
+    dm=dict(tt=avg(lambda k:k['t']*k['secs']),rt=avg(lambda k:k['r']*k['secs']),ta=avg(lambda k:k['t']),ra=avg(lambda k:k['r']),
+      each=avg(lambda k:k['t']/(sum(p['role']=='tanks' for p in k['players']) or 1)))
+    cnt=C(k['n'] for k in K); plan=min([c for c in cnt if cnt[c]>=3] or [cnt.most_common(1)[0][0]])
+    G=[k for k in K if k['n']==plan]; comp,m=C(k['c'] for k in G).most_common(1)[0]
+    B.append(dict(dm=dm,name=e['name'],K=K,cnt=cnt,plan=plan,comp=comp,m=m,low=min(cnt),dur=md(k['secs'] for k in K),td=md(k['t'] for k in K),rd=md(k['r'] for k in K),
+      deaths=md(k['deaths'] for k in G)))
+top=lambda key:{b['name'] for b in sorted(B,key=lambda b:-b[key])[:4]}
+hard_t,hard_r=top('td'),top('rd')
+flag=lambda b:' '.join(x for x,s in (('<em>Tank heavy</em>',hard_t),('<em>Raid heavy</em>',hard_r)) if b['name'] in s) or '—'
+summary=tab(['Boss','Plan','Most used team at that count','Fewest seen','Pressure'],
+ [['<a href="#b%d">%s</a>'%(i,E(b['name'])),'<strong>%d</strong>'%b['plan'],''.join(map(chip,b['comp'])),
+   '%d (%d kill%s)'%(b['low'],b['cnt'][b['low']],'s'*(b['cnt'][b['low']]>1)),flag(b)] for i,b in enumerate(B)])
+damage='<h2>Average damage taken</h2><p>Averages of the 25 kills. “Raid” means everyone except tanks.</p>'+tab(['Boss','Tanks, per second','Raid, per second'],
+ [[E(b['name'])]+[n(b['dm'][x]) for x in ('ta','ra')] for b in B])
+import os
+SP='hyjal_spikes.json'
+SP=os.environ.get('SP',SP)
+spk=json.load(open(SP)) if os.path.exists(SP) else {}
+def meter(label,v,vals):
+    lv=1+sum(v>sorted(vals)[i] for i in (3,8))
+    return '<span class=m>%s <b>%s</b> %s</span>'%(label,'●'*lv+'○'*(3-lv),('light','moderate','heavy')[lv-1])
+def through(b):
+    K=spk.get(b['name'])
+    if not K:return ''
+    end=int(md(k['secs'] for k in K));out='<h3>Through the fight</h3>'
+    for key,label,avg in (('tank','Tanks',b['dm']['ta']),('raid','Raid',b['dm']['ra'])):
+        cur=[]
+        for x in range(0,end,2):
+            v=[k[key][int(x/k['step'])]/(sum(k[key])/len(k[key]))*avg for k in K if int(x/k['step'])<len(k[key]) and sum(k[key])]
+            cur.append(md(v) if v else 0)
+        if not cur:continue
+        base=sum(cur)/len(cur);mx=max(cur+[base*1.6]) or 1;W=600/len(cur)
+        hot=[];start=None
+        for i,v in enumerate(cur+[0]):
+            if base and v>=1.5*base:start=i if start is None else start
+            elif start is not None:hot.append((start,i));start=None
+        pts=' '.join('%.1f,%.1f'%(i*W+W/2,100-v/mx*95) for i,v in enumerate(cur))
+        bands=''.join('<rect class=hot x="%.1f" width="%.1f" y=0 height=100 />'%(a*W,(z-a)*W) for a,z in hot)
+        times='; '.join('<b>%s to %s</b> (%d s, peak %.1f×)'%(t(a*2),t(z*2),(z-a)*2,max(cur[a:z])/base) for a,z in hot) or 'no window reaches 1.5× normal'
+        out+='<p>%s: typical %s per second, peak %s. Spikes: %s.</p><svg viewBox="0 0 600 100" role=img aria-label="%s damage over time">%s<polyline points="%s"/></svg>'%(label,n(base),n(max(cur)),times,label,bands,pts)
+    return out+'<p><small>Middle value across the kills at each moment, shaded where it reaches 1.5× the fight average. Spikes that land at different times in different kills get smoothed out.</small></p>'
+out=''
+for i,b in enumerate(B):
+    S={}
+    for k in b['K']:
+        for p in k['H']:S.setdefault(short(p['spec']),[]).append((p,k))
+    specs=tab(['Spec','Uses','Healing per fight','HPS','Overheal'],[[chip(s),len(a),n(md(p['heal'] for p,k in a)),n(md(p['heal']/k['secs'] for p,k in a)),
+      '%d%%'%round(100*sum(p['over'] for p,k in a)/(sum(p['heal']+p['over'] for p,k in a) or 1))] for s,a in sorted(S.items(),key=lambda x:-len(x[1]))])
+    counts=' · '.join('%d healers: %d kills'%(c,v) for c,v in sorted(b['cnt'].items()))
+    guilds=tab(['#','Guild','Time','Healers (HPS)','Tank DTPS','Others DTPS','Deaths'],
+     [['<a href="%s">%d</a>'%(E(k['url']),k['rank']),E(k['guild']),t(k['secs']),''.join(chip('%s %s'%(short(p['spec']),n(p['heal']/k['secs']))).replace('#777',col.get(short(p['spec']),'#777')) for p in k['H']),n(k['t']),n(k['r']),k['deaths']] for k in b['K']])
+    meters='<p>'+meter('Tank damage',b['td'],[x['td'] for x in B])+meter('Raid damage',b['rd'],[x['rd'] for x in B])+'</p>'
+    out+='<section id=b%d><h2>%s</h2>%s<p><b>Plan %d healers:</b> %s<br>%s. Median kill %s, tanks take %s per second, everyone else %s. Median deaths at the planned count: %g.</p>%s<div class=dd><details><summary>All 25 guilds and their healers</summary>%s</details><details><summary>Damage taken and spikes, all 25 kills</summary>%s</details></div></section>'%(i,E(b['name']),meters,b['plan'],''.join(map(chip,b['comp'])),counts,t(b['dur']),n(b['td']),n(b['rd']),b['deaths'],specs,guilds,through(b) or '<p>Coming later: damage taken across the 25 kills and when it spikes.</p>')
+css=''':root{color-scheme:light dark;--bg:#f6f3ec;--card:#fffdf8;--fg:#202a27;--line:#d8d0bf;--ac:#2d6b4f}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141a18;--card:#1c2421;--fg:#e8e4d9;--line:#34413c;--ac:#7fd1a8}}
+:root[data-theme=dark]{--bg:#141a18;--card:#1c2421;--fg:#e8e4d9;--line:#34413c;--ac:#7fd1a8}
+body{margin:0 auto;max-width:1060px;padding:16px;background:var(--bg);color:var(--fg);font:14px/1.5 Verdana,sans-serif}
+h1,h2{font-family:Georgia,serif;color:var(--ac)}section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:2px 14px 12px;margin:16px 0}
+.w{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+a{color:var(--ac)}strong{font-size:1.5em}summary{cursor:pointer;margin-top:8px}
+i{font-style:normal;display:inline-block;border-left:4px solid var(--c);padding:0 6px;margin:1px 4px 1px 0;background:color-mix(in srgb,var(--c) 16%,transparent)}em{font-style:normal;font-weight:700}.dd{display:flex;flex-wrap:wrap;gap:0 32px}.dd details[open]{flex-basis:100%;min-width:0}button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;margin:3px;cursor:pointer}#box{border:2px dashed var(--ac);border-radius:8px;min-height:44px;padding:8px}#pal button,#box button{border:0;padding:0;margin:3px;border-radius:999px}#pal button i,#box button i{display:block;margin:0;border:0;border-radius:999px;padding:1px 9px;color:#fff;background:linear-gradient(#ffffff55,#ffffff00 55%),var(--c);box-shadow:0 1px 3px #0005,inset 0 -2px 3px #0003}#pal i::after{content:' +'}#box i::after{content:' ×'}#clr{border-radius:999px;padding:6px 16px}.m{margin-right:18px;white-space:nowrap}.m b{color:var(--ac)}svg{width:100%;height:110px}polyline{fill:none;stroke:var(--ac);stroke-width:2;vector-effect:non-scaling-stroke}.hot{fill:#e0603a55}'''
+data=[]
+for b in B:
+    comps={}
+    for k in b['K']:comps.setdefault(k['c'],[]).append(k)
+    data.append(dict(name=b['name'],plan=b['plan'],usual=max(b['cnt'],key=lambda c:(b['cnt'][c],c)),uses=C(s for k in b['K'] for s in k['c']),
+      comps=[[list(c),len({k['guild'] for k in v}),md(k['deaths'] for k in v),
+        round(100*sum(p['over'] for k in v for p in k['H'])/(sum(p['heal']+p['over'] for k in v for p in k['H']) or 1)),min(v,key=lambda k:(k['deaths'],k['secs']))['url']] for c,v in comps.items()]))
+specs=sorted({s for d in data for s in d['uses']})
+builder=("<section><h2>Build your healing team</h2><p>Drag or tap a spec to add one healer, once for each player you have. Tap a healer in your box to remove them. Results come from the speed-kill logs on this page.</p>"
+ "<div id=pal></div><div id=box aria-label='Your healers'></div><p><label><input type=radio name=m value=plan checked> Fewest healers that 2 or more guilds used</label> "
+ "<label><input type=radio name=m value=usual> Safer: the most common healer count</label> <button id=clr>Clear</button></p><div id=res aria-live=polite></div></section>")
+js=r"""<script>
+const D=__D__,SP=__S__,COL=__C__,$=i=>document.getElementById(i);
+let R=[];try{R=JSON.parse(localStorage.getItem('roster'))||[]}catch(e){}
+const chip=s=>`<i style="--c:${COL[s]||'#777'}">${s}</i>`;
+function pick(d,size,roster){
+ const fits=c=>{const l=[...roster];return c.every(s=>{const i=l.indexOf(s);if(i<0)return false;l.splice(i,1);return true})};
+ const can=d.comps.filter(c=>fits(c[0])),best=(a,b)=>a[0].length-b[0].length||b[1]-a[1]||a[2]-b[2];
+ const want=Math.min(size,roster.length);
+ let m=size?can.filter(c=>c[1]>=2&&c[2]<=2).sort(best)[0]:can.filter(c=>c[0].length==want).sort((a,b)=>b[1]-a[1]||a[2]-b[2])[0];
+ if(size&&!m)m=can.sort(best)[0];
+ let team,why;
+ if(m){team=m[0];why=`${m[1]==1?'<b>only 1 guild</b>':m[1]+' guilds'}, ${m[3]}% overheal, median deaths ${m[2]} · <a href="${m[4]}" target=_blank>example log</a>`}
+ else{team=[...roster].sort((a,b)=>(d.uses[b]||0)-(d.uses[a]||0)).slice(0,Math.min(size||d.usual,roster.length));why='<b>untested team</b>: no speed kill used a team you can make'}
+ if(!size&&roster.length<d.usual)why=`<b>${d.usual-roster.length} short of ${d.usual}</b>; `+why;
+ const spare=[...roster];team.forEach(s=>spare.splice(spare.indexOf(s),1));
+ return{team,spare,why}}
+function draw(){
+ try{localStorage.setItem('roster',JSON.stringify(R))}catch(e){}
+ $('box').innerHTML=R.length?R.map((s,i)=>`<button data-i=${i}>${chip(s)}</button>`).join(''):'Drop your healers here';
+ if(!R.length){$('res').innerHTML='';return}
+ const mode=document.querySelector('[name=m]:checked').value;
+ $('res').innerHTML='<div class=w><table><tr><th>Boss<th>Heal with<th>Can swap to DPS<th>Basis'+D.map(d=>{const p=pick(d,mode=='plan'?d.plan:0,R);
+  return `<tr><td>${d.name}<td>${p.team.map(chip).join('')}<td>${p.spare.map(chip).join('')||'nobody'}<td>${p.why}`}).join('')+'</table></div>'}
+$('pal').innerHTML=SP.map(s=>`<button draggable=true data-s="${s}">${chip(s)}</button>`).join('');
+$('pal').onclick=e=>{const b=e.target.closest('[data-s]');if(b){R.push(b.dataset.s);draw()}};
+$('pal').ondragstart=e=>e.dataTransfer.setData('text',e.target.closest('[data-s]').dataset.s);
+$('box').ondragover=e=>e.preventDefault();
+$('box').ondrop=e=>{e.preventDefault();const s=e.dataTransfer.getData('text');if(SP.includes(s)){R.push(s);draw()}};
+$('box').onclick=e=>{const b=e.target.closest('[data-i]');if(b){R.splice(+b.dataset.i,1);draw()}};
+$('clr').onclick=()=>{R=[];draw()};
+document.querySelectorAll('[name=m]').forEach(x=>x.onchange=draw);
+R=R.filter(s=>SP.includes(s));draw();
+</script>"""
+js=js.replace('__D__',json.dumps(data).replace('<','\\u003c')).replace('__S__',json.dumps(specs)).replace('__C__',json.dumps(col))
+page='<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>&lt;Diamond&gt; Healer Playbook</title><meta name="claude:search" content="A Hyjal Summit healer planning sheet for WoW Forever, with suggested healer counts per boss, spec performance and each guild’s healers from fast kills."><style>'+css+'</style><header><img src="__LOGO__" alt="Diamond guild logo"><h1>&lt;Diamond&gt; Healer Playbook</h1></header><p>13 bosses, 25 speed kills each, from Warcraft Logs. <b>Plan</b> is the lowest healer count used in at least 3 of the 25 kills. Pressure marks the 4 highest bosses for damage per second. These are fast guilds’ results, not a guarantee.</p>'+builder+summary+damage+out+js
+page=page.replace('</style>','html:root:root{color-scheme:dark;--bg:#07040d;--card:#150d24;--fg:#fdfcff;--line:#3d2a5e;--ac:#d6bdff}html{background:#07040d}body{background:transparent}html{background-image:radial-gradient(ellipse at top,#2a1150,#07040d 65%);background-attachment:fixed}</style>',1)
+import base64
+page=page.replace('__LOGO__','data:image/png;base64,'+base64.b64encode(open('logo.png','rb').read()).decode())
+page=page.replace('</style>','header{display:flex;align-items:center;gap:20px;flex-wrap:wrap}header img{width:150px;filter:drop-shadow(0 0 10px #22e6dd88) drop-shadow(0 0 28px #8a4dff99)}header h1{margin:0;color:#fff;text-shadow:0 0 6px #7ffcf4,0 0 14px #22e6dd,0 0 30px #8a4dff,0 0 48px #8a4dff}</style>',1)
+repo=os.environ.get('GITHUB_REPOSITORY')
+stamp='<p>Logs updated '+time.strftime('%d %B %Y, %H:%M UTC',time.gmtime())+(' · <a href="https://github.com/%s/actions/workflows/update.yml">Update logs</a>'%repo if repo else '')+'</p>'
+page=page.replace('</header>','</header>'+stamp,1)
+open('site/index.html','w',encoding='utf-8').write(page)
+for b in B:print(b['name'],b['plan'],b['comp'],b['m'],b['cnt'][b['plan']],b['low'],b['cnt'][b['low']],flag(b))
