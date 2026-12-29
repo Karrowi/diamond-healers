@@ -148,5 +148,15 @@ b.onclick=async()=>{let t=localStorage.getItem(K);
  catch(e){b.disabled=false;m.textContent=e.message}}})()</script>'''
 stamp='<p>Logs updated '+when+(' · '+btn.replace('__REPO__',repo).replace('__NEXT__',str((int(os.environ['DATA_TIME'])+21600)*1000)) if repo else '')+'</p>'
 page=page.replace('</header>','</header>'+stamp,1)
+import re
+def toggles(m):
+    out='<div class=dd>'
+    for i,title in enumerate((m[1],m[3])):
+        out+='<button class=tg aria-expanded=false data-p=%d>%s</button>'%(i,title)
+    return out+''.join('<div class=pn hidden>%s</div>'%x for x in (m[2],m[4]))+'</div>'
+page,count=re.subn(r'<div class=dd><details><summary>(.*?)</summary>(.*?)</details><details><summary>(.*?)</summary>(.*?)</details></div>',toggles,page,flags=re.S)
+print('toggle rows:',count)
+page=page.replace('</style>','.dd{display:grid;grid-template-columns:max-content max-content minmax(0,1fr);gap:8px 32px}.dd .tg{border:0;padding:0;margin:0;text-align:left;border-radius:0}.tg::before{content:"▶ "}.tg[aria-expanded=true]::before{content:"▼ "}.pn{grid-column:1/-1;min-width:0}@media(max-width:560px){.dd{grid-template-columns:minmax(0,1fr)}.dd .tg{grid-row:auto}}</style>',1)
+page+='<script>document.addEventListener("click",e=>{const b=e.target.closest(".tg");if(!b)return;const p=b.parentNode.querySelectorAll(".pn")[b.dataset.p];p.hidden=!p.hidden;b.setAttribute("aria-expanded",!p.hidden)})</script>'
 open('site/index.html','w',encoding='utf-8').write(page)
 for b in B:print(b['name'],b['plan'],b['comp'],b['m'],b['cnt'][b['plan']],b['low'],b['cnt'][b['low']],flag(b))
