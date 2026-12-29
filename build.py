@@ -3,7 +3,7 @@ import json, os, runpy, shutil, time
 import forever_dashboard as d
 
 d.creds = lambda: [os.environ["WCL_ID"].strip(), os.environ["WCL_SECRET"].strip()]
-WAIT = 6 * 3600
+WAIT = 0
 SAVED, SPIKES, STAMP = "wcl_cache/data.json", "wcl_cache/spikes.json", "wcl_cache/updated.txt"
 
 def fetch():
