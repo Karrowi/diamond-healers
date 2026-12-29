@@ -1,4 +1,4 @@
-import json,collections,os,time
+import json,collections,os,time,datetime,zoneinfo
 D=json.load(open('data.json'))
 from statistics import median as md
 import html
@@ -130,7 +130,7 @@ import base64
 page=page.replace('__LOGO__','data:image/png;base64,'+base64.b64encode(open('logo.png','rb').read()).decode())
 page=page.replace('</style>','header{display:flex;align-items:center;gap:20px;flex-wrap:wrap}header img{width:150px;filter:drop-shadow(0 0 10px #22e6dd88) drop-shadow(0 0 28px #8a4dff99)}header h1{margin:0;color:#fff;text-shadow:0 0 6px #7ffcf4,0 0 14px #22e6dd,0 0 30px #8a4dff,0 0 48px #8a4dff}</style>',1)
 repo=os.environ.get('GITHUB_REPOSITORY')
-stamp='<p>Logs updated '+time.strftime('%d %B %Y, %H:%M UTC',time.gmtime())+(' · <a href="https://github.com/%s/actions/workflows/update.yml">Update logs</a>'%repo if repo else '')+'</p>'
+stamp='<p>Logs updated '+datetime.datetime.fromtimestamp(int(os.environ['DATA_TIME']),zoneinfo.ZoneInfo('America/New_York')).strftime('%d %B %Y, %I:%M %p %Z')+(' · <a id=upd href="https://github.com/%s/actions/workflows/update.yml">Update logs</a>'%repo if repo else '')+'</p>'+'<script>(()=>{const a=document.getElementById("upd"),n=%d000;if(a&&Date.now()<n){a.removeAttribute("href");a.textContent="Next update available "+new Date(n).toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"})}})()</script>'%(int(os.environ['DATA_TIME'])+21600)
 page=page.replace('</header>','</header>'+stamp,1)
 open('site/index.html','w',encoding='utf-8').write(page)
 for b in B:print(b['name'],b['plan'],b['comp'],b['m'],b['cnt'][b['plan']],b['low'],b['cnt'][b['low']],flag(b))
