@@ -42,6 +42,10 @@ def meter(label,v,vals):
 def through(b):
     K=spk.get(b['name'])
     if not K:return ''
+    raw=K[0]
+    info='%d kills; first kill %.0f s, %d tank and %d raid points, %d above zero, stated spacing %s s'%(len(K),raw['secs'],len(raw['tank']),len(raw['raid']),sum(v>0 for v in raw['raid']),raw['step'])
+    K=[dict(k,step=k['secs']/max(len(k['tank']),len(k['raid']))) for k in K if k['tank'] or k['raid']]
+    if not K:return '<p>No damage points came back. Data check: '+info+'.</p>'
     end=int(md(k['secs'] for k in K));out='<h3>Through the fight</h3>'
     for key,label,avg in (('tank','Tanks',b['dm']['ta']),('raid','Raid',b['dm']['ra'])):
         cur=[]
@@ -58,7 +62,7 @@ def through(b):
         bands=''.join('<rect class=hot x="%.1f" width="%.1f" y=0 height=100 />'%(a*W,(z-a)*W) for a,z in hot)
         times='; '.join('<b>%s to %s</b> (%d s, peak %.1f×)'%(t(a*2),t(z*2),(z-a)*2,max(cur[a:z])/base) for a,z in hot) or 'no window reaches 1.5× normal'
         out+='<p>%s: typical %s per second, peak %s. Spikes: %s.</p><svg viewBox="0 0 600 100" role=img aria-label="%s damage over time">%s<polyline points="%s"/></svg>'%(label,n(base),n(max(cur)),times,label,bands,pts)
-    return out+'<p><small>Middle value across the kills at each moment, shaded where it reaches 1.5× the fight average. Spikes that land at different times in different kills get smoothed out.</small></p>'
+    return out+'<p><small>Data check: '+info+'.</small></p><p><small>Middle value across the kills at each moment, shaded where it reaches 1.5× the fight average. Spikes that land at different times in different kills get smoothed out.</small></p>'
 out=''
 for i,b in enumerate(B):
     S={}
