@@ -1,6 +1,13 @@
 name: Update logs
 on:
   workflow_dispatch:
+    inputs:
+      rebuild_only:
+        description: Rebuild only (do not contact Warcraft Logs)
+        type: boolean
+        default: false
+  push:
+    branches: [main]
   schedule:
     - cron: "0 12 * * *"
 permissions:
@@ -24,6 +31,7 @@ jobs:
           restore-keys: wcl-
       - run: python3 build.py
         env:
+          REBUILD_ONLY: ${{ github.event_name == 'push' || inputs.rebuild_only == true }}
           WCL_ID: ${{ secrets.WCL_ID }}
           WCL_SECRET: ${{ secrets.WCL_SECRET }}
       - uses: actions/cache/save@v4
