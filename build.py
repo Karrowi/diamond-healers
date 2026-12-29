@@ -31,8 +31,11 @@ def fetch():
         f.write(str(int(time.time())))
 
 last = int(open(STAMP).read()) if os.path.exists(STAMP) else 0
-if time.time() - last < WAIT and os.path.exists(SAVED):
-    print("Logs were pulled less than 6 hours ago. Rebuilding the page without contacting Warcraft Logs.")
+rebuild = os.environ.get("REBUILD_ONLY") == "true"
+if rebuild and not os.path.exists(SAVED):
+    raise SystemExit("No saved logs yet. Run the workflow once with 'Rebuild only' unticked.")
+if rebuild or (time.time() - last < WAIT and os.path.exists(SAVED)):
+    print("Rebuilding from saved logs. Warcraft Logs is not contacted.")
 else:
     fetch()
     last = int(open(STAMP).read())

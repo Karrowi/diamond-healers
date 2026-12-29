@@ -130,7 +130,19 @@ import base64
 page=page.replace('__LOGO__','data:image/png;base64,'+base64.b64encode(open('logo.png','rb').read()).decode())
 page=page.replace('</style>','header{display:flex;align-items:center;gap:20px;flex-wrap:wrap}header img{width:150px;filter:drop-shadow(0 0 10px #22e6dd88) drop-shadow(0 0 28px #8a4dff99)}header h1{margin:0;color:#fff;text-shadow:0 0 6px #7ffcf4,0 0 14px #22e6dd,0 0 30px #8a4dff,0 0 48px #8a4dff}</style>',1)
 repo=os.environ.get('GITHUB_REPOSITORY')
-stamp='<p>Logs updated '+datetime.datetime.fromtimestamp(int(os.environ['DATA_TIME']),zoneinfo.ZoneInfo('America/New_York')).strftime('%d %B %Y, %I:%M %p %Z')+(' · <a id=upd href="https://github.com/%s/actions/workflows/update.yml">Update logs</a>'%repo if repo else '')+'</p>'+'<script>(()=>{const a=document.getElementById("upd"),n=%d000;if(a&&Date.now()<n){a.removeAttribute("href");a.textContent="Next update available "+new Date(n).toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"})}})()</script>'%(int(os.environ['DATA_TIME'])+21600)
+when=datetime.datetime.fromtimestamp(int(os.environ['DATA_TIME']),zoneinfo.ZoneInfo('America/New_York')).strftime('%d %B %Y, %I:%M %p %Z')
+btn=r'''<button id=upd>Update logs</button> <span id=updmsg aria-live=polite></span><script>(()=>{
+const b=document.getElementById("upd"),m=document.getElementById("updmsg"),next=__NEXT__,K="gh_token";
+const ET=t=>new Date(t).toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"});
+if(Date.now()<next){b.disabled=true;m.textContent="Next update available "+ET(next);return}
+b.onclick=async()=>{let t=localStorage.getItem(K);
+ if(!t){t=(prompt("Owner only: paste your GitHub token. It is saved in this browser.")||"").trim();if(!t)return}
+ b.disabled=true;m.textContent="Starting...";
+ try{const r=await fetch("https://api.github.com/repos/__REPO__/actions/workflows/update.yml/dispatches",{method:"POST",headers:{Authorization:"Bearer "+t,Accept:"application/vnd.github+json"},body:JSON.stringify({ref:"main"})});
+  if(!r.ok){if(r.status==401||r.status==403||r.status==404)localStorage.removeItem(K);throw Error("GitHub said "+r.status+". Check the token and try again.")}
+  localStorage.setItem(K,t);m.textContent="Update started. Refresh this page in a few minutes."}
+ catch(e){b.disabled=false;m.textContent=e.message}}})()</script>'''
+stamp='<p>Logs updated '+when+(' · '+btn.replace('__REPO__',repo).replace('__NEXT__',str((int(os.environ['DATA_TIME'])+21600)*1000)) if repo else '')+'</p>'
 page=page.replace('</header>','</header>'+stamp,1)
 open('site/index.html','w',encoding='utf-8').write(page)
 for b in B:print(b['name'],b['plan'],b['comp'],b['m'],b['cnt'][b['plan']],b['low'],b['cnt'][b['low']],flag(b))
