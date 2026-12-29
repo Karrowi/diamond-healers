@@ -217,5 +217,13 @@ page+='<script>window.whTooltips={colorLinks:false,iconizeLinks:false,renameLink
 page,hits=re.subn(r'<header>(<img [^>]*>)<h1>(.*?)</h1></header>',lambda m:'<header><a class=apply href="https://log-rx.app/diamond/apply" target=_blank rel=noopener>'+m[1]+'<span>Apply here</span></a><div class=title><h1>'+m[2].replace('&gt; ','&gt;<br>',1)+'</h1><p>Made by Karrowi</p></div></header>',page,count=1,flags=re.S)
 assert hits==1
 page=page.replace('</style>','header{flex-wrap:nowrap}.apply{text-align:center;text-decoration:none;font-size:1.1em;font-weight:700}.apply img{display:block}.title{flex:1;text-align:center;min-width:0}header .title h1{font-size:clamp(2rem,6.5vw,4.5rem);line-height:1.1}.title p{font-size:1.3em;margin:8px 0 0;color:var(--ac)}@media(max-width:600px){header{flex-direction:column}}</style>',1)
+css=''.join('#pal i[style*="%s"]::before,#box i[style*="%s"]::before,#res i[style*="%s"]::before{content:"";display:inline-block;width:22px;height:22px;margin-right:6px;border-radius:50%%;vertical-align:-6px;background:url(https://wow.zamimg.com/images/wow/icons/medium/%s.jpg) center/cover}'%(c,c,c,icon) for c,icon in (('a8530a','spell_nature_healingtouch'),('2459b0','spell_nature_magicimmunity'),('596273','spell_holy_guardianspirit'),('5546b0','spell_holy_powerwordshield'),('a8336f','spell_holy_holybolt')))
+css+=('p:has(>label>[name=m]){display:grid;grid-template-columns:1fr 1fr;gap:12px}p:has(>label>[name=m]) #clr{grid-column:1/-1;justify-self:start}'
+ 'label:has([name=m]){position:relative;display:block;text-align:center;font-weight:700;padding:10px;min-height:68px;cursor:pointer;color:#fff;border:2px solid #8a4dff;border-radius:9px;background:repeating-linear-gradient(45deg,#ffffff14 0 6px,#0000 6px 12px),linear-gradient(#4a2390,#21103f);box-shadow:0 3px 0 #12072a}'
+ 'label input[name=m]{position:absolute;opacity:0}label:has([name=m])::after{content:"Click to select";display:block;font-size:.75em;font-weight:400;color:#d6bdff}'
+ 'label:has([name=m]:checked){border-color:#7ffcf4;background:repeating-linear-gradient(45deg,#ffffff26 0 6px,#0000 6px 12px),linear-gradient(#0c6f78,#0a3e55);box-shadow:0 0 10px #22e6dd;transform:translateY(2px)}'
+ 'label:has([name=m]:checked)::after{content:"SELECTED ✓";color:#7ffcf4;font-weight:700}label:has([name=m]:focus-visible){outline:3px solid #fff}'
+ '@media(max-width:560px){p:has(>label>[name=m]){grid-template-columns:1fr}}')
+page=page.replace('</style>',css+'</style>',1)
 open('site/index.html','w',encoding='utf-8').write(page)
 for b in B:print(b['name'],b['plan'],b['comp'],b['m'],b['cnt'][b['plan']],b['low'],b['cnt'][b['low']],flag(b))
