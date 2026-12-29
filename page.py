@@ -61,14 +61,22 @@ def through(b):
         for name,(amt,mx,tanked) in k['src'].items():src[name]+=amt;tk[name]+=tanked;big[name]=max(big[name],mx)
     total=sum(src.values()) or 1
     peak=lambda c,w:max(sum(c[i:i+w])/len(c[i:i+w]) for i in range(len(c)))
-    out='<h3>Damage profile</h3><p>Tanks <b>%s</b>/s · worst 3 s <b>%s</b>/s · biggest tank hit <b>%s</b><br>Raid <b>%s</b>/s · worst 5 s <b>%s</b>/s</p>'%(
-        n(sum(tank)/end),n(peak(tank,3)),n(md(k['hit'] for k in K)),n(sum(raid)/end),n(peak(raid,5)))
-    out+=tab(['Damage source','Share','Mostly hits','Biggest hit'],[[E(a),'%d%%'%round(100*v/total),'tanks' if tk[a]>v/2 else 'raid',n(big[a])] for a,v in src.most_common(5)])
-    W=600/end;mx=max(tot)
-    area=lambda c:'0,100 '+' '.join('%.1f,%.1f'%((i+.5)*W,100-v/mx*95) for i,v in enumerate(c))+' 600,100'
-    out+='<h3>Through the fight</h3><p>Median damage per second. <span style="color:#22e6dd">■ raid</span> <span style="color:#ff7ab6">■ tanks</span>, shaded bars are spikes.</p>'
-    out+='<svg viewBox="0 0 600 100" preserveAspectRatio=none style="height:160px">%s<polygon fill="#22e6dd99" points="%s"/><polygon fill="#ff7ab6cc" points="%s"/></svg><p>0:00 to %s</p>'%(
-        ''.join('<rect fill="#ffb02e44" x="%.1f" width="%.1f" y=0 height=100 />'%(a*W,(z-a)*W) for a,z in hot),area(tot),area(tank),t(end))
+    def tile(label,value,note):return '<div class=tile><small>%s</small><b>%s</b><small>%s</small></div>'%(label,value,note)
+    out=''
+    for name,c,w,extra in (('🛡 Tanks',tank,3,tile('Biggest single hit',n(md(k['hit'] for k in K)),'on a tank')),('⚔ Raid',raid,5,'')):
+        out+='<h3>%s</h3><div class=tiles>%s%s%s</div>'%(name,tile('Normal damage',n(sum(c)/end),'per second, whole fight'),tile('Hardest %d seconds'%w,n(peak(c,w)),'per second'),extra)
+    out+='<h3>Where the damage comes from</h3>'+tab(['Damage source','Share','Mostly hits','Biggest hit'],[[E(a),'%d%%'%round(100*v/total),'tanks' if tk[a]>v/2 else 'raid',n(big[a])] for a,v in src.most_common(5)])
+    def chart(title,c,color):
+        mx=max(c) or 1;W=600/end;avg=sum(c)/len(c)
+        bands=''.join('<rect fill="#ffb02e55" x="%.1f" width="%.1f" y=0 height=100 />'%(a*W,(z-a)*W) for a,z in hot)
+        tags=''.join('<span style="left:%.1f%%">%d</span>'%(100*(a+z)/2/end,i+1) for i,(a,z) in enumerate(hot))
+        pts='0,100 '+' '.join('%.1f,%.1f'%((i+.5)*W,100-v/mx*95) for i,v in enumerate(c))+' 600,100'
+        y=100-avg/mx*95
+        return ('<div class=chart><h4 style="color:%s">%s</h4><small>Top of chart = %s damage per second. Dashed line = normal (%s).</small><div class=tags>%s</div>'
+          '<svg viewBox="0 0 600 100" preserveAspectRatio=none style="height:150px">%s<polygon fill="%s" points="%s"/><line x1=0 x2=600 y1="%.1f" y2="%.1f" stroke="#fff" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/></svg>'
+          '<div class=axis>%s</div></div>')%(color,title,n(mx),n(avg),tags,bands,color,pts,y,y,''.join('<span>%s</span>'%t(end*i/4) for i in range(5)))
+    out+='<h3>Through the fight</h3><p>Taller means more damage. <b style="color:#ffb02e">Orange numbered bars</b> are spikes, matching the list below.</p>'
+    out+=chart('Tank damage',tank,'#ff7ab6')+chart('Raid damage',raid,'#22e6dd')
     rows=[];prep={}
     for a,z in hot:
         why=C();done={}
@@ -78,15 +86,15 @@ def through(b):
                 for key,v in k['heal'].get(str(i),{}).items():
                     spec,spell=key.split('|',1);done.setdefault(spec,C())[spell]+=v
         cause=', '.join(E(x) for x,_ in why.most_common(2))
-        rows.append(['%s to %s'%(t(a),t(z)),'%d s'%(z-a),'%s/s (%.1f×)'%(n(max(tot[a:z])),max(tot[a:z])/base),cause])
+        rows.append(['<b>%d</b>'%(len(rows)+1),'%s to %s'%(t(a),t(z)),'%d s'%(z-a),'%s/s (%.1f×)'%(n(max(tot[a:z])),max(tot[a:z])/base),cause])
         for spec,c in done.items():prep.setdefault(spec,[]).append((a,cause,c))
     if not rows:return out+'<p>No spike reaches 1.5× the average damage.</p>'
-    out+=tab(['Spike starts and ends','Lasts','Peak','Mostly from'],rows)+'<h3>Healers: get ready</h3>'
+    out+='<h3>Spikes</h3>'+tab(['#','When','Lasts','Peak','Mostly from'],rows)+'<h3>Healers: get ready</h3>'
     for spec,l in sorted(prep.items()):
         spells=C()
         for _,_,c in l:spells.update(c)
         s_=sum(spells.values()) or 1
-        out+='<p>%s Be ready by <b>%s</b>. In spike windows, top kills healed mostly with %s.</p>'%(chip(short(spec)),', '.join(t(max(0,a-2)) for a,_,_ in l),
+        out+='<p class=tile>%s Be ready by <b>%s</b>. In spike windows, top kills healed mostly with %s.</p>'%(chip(short(spec)),', '.join(t(max(0,a-2)) for a,_,_ in l),
             ', '.join('<b>%s</b> (%d%%)'%(E(x),round(100*v/s_)) for x,v in spells.most_common(3)))
     return out+'<p><small>From %d speed kills. Spike times shift with kill speed and boss health.</small></p>'%len(K)
 out=''
@@ -194,5 +202,6 @@ for e in D['/api/bosses'][0]['encounters']:
 page+=("<style>img.boss{width:64px;height:64px;object-fit:cover;border-radius:10px;border:2px solid var(--ac);box-shadow:0 0 10px #8a4dff99;vertical-align:middle;margin-right:12px}h2 img.boss{width:150px;height:150px;border-radius:16px;margin-right:20px}@media(max-width:560px){img.boss{width:44px;height:44px}h2 img.boss{width:90px;height:90px}}h2+p+.w img.boss{width:48px;height:48px}@media(max-width:560px){h2+p+.w img.boss{width:33px;height:33px}}.dd{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.dd button.tg{font-size:1em;font-weight:700;line-height:1.25;text-align:center;padding:8px;min-height:68px;cursor:pointer;color:#fff;border:2px solid #8a4dff;border-radius:9px;background:repeating-linear-gradient(45deg,#ffffff14 0 6px,#0000 6px 12px),linear-gradient(#4a2390,#21103f);box-shadow:0 3px 0 #12072a,0 4px 8px #0008;text-shadow:0 2px 3px #000}.dd button.tg::after{content:'Click to open';display:block;font-size:.75em;font-weight:400;color:#d6bdff}.dd button.tg:hover{filter:brightness(1.25)}.dd button.tg[aria-expanded=true]{transform:translateY(2px);border-color:#7ffcf4;background:repeating-linear-gradient(45deg,#ffffff26 0 6px,#0000 6px 12px),linear-gradient(#0c6f78,#0a3e55);box-shadow:0 2px 0 #052a30,0 0 10px #22e6dd}.dd button.tg[aria-expanded=true]::after{content:'OPEN • click to close';color:#7ffcf4;font-weight:700}@media(max-width:560px){.dd{grid-template-columns:minmax(0,1fr)}.dd button.tg{font-size:.9em}}#res td{white-space:normal;vertical-align:middle;overflow-wrap:anywhere}#res td:first-child{overflow-wrap:normal}@media(max-width:760px){#res table,#res tbody,#res tr,#res td{display:block}#res tr:first-child{display:none}#res tr{padding:8px 0;border-bottom:2px solid var(--line)}#res td{border:0;padding:3px 0}#res td:nth-child(2)::before{content:'Heal with: '}#res td:nth-child(3)::before{content:'Swap to DPS: '}#res td:nth-child(4)::before{content:'Basis: '}}</style>"
  "<script>(()=>{const M="+json.dumps(pics).replace('<','\\u003c')+";function add(){document.querySelectorAll('td,h2').forEach(el=>{const l=M[el.textContent.trim()];if(!l||el.dataset.pic)return;el.dataset.pic=1;const i=new Image();let n=0;i.className='boss';i.alt='';i.onerror=()=>{if(++n<l.length)i.src=l[n];else i.remove()};i.src=l[0];el.prepend(i)})}add();const r=document.getElementById('res');if(r)new MutationObserver(add).observe(r,{childList:true})})()</script>")
 page=page.replace('</style>','i.d{width:1.25em;height:1.4em;padding:0;margin:0 2px;border:0;vertical-align:-.35em;background:url(data:image/png;base64,'+base64.b64encode(open('logo.png','rb').read()).decode()+') center/contain no-repeat}i.d.e{filter:grayscale(1) brightness(.75);opacity:.65}</style>',1)
+page=page.replace('</style>','.pn h3{margin:36px 0 12px;border-top:1px solid var(--line);padding-top:18px}.tiles{display:flex;flex-wrap:wrap;gap:14px}.tile{border:1px solid var(--line);border-radius:12px;padding:12px 18px;line-height:1.8}.tiles .tile{min-width:170px}.tiles small{display:block}.tiles b{font-size:2em}.chart{margin:24px 0 34px}.chart h4{font-size:1.3em;margin:0}.tags{position:relative;height:26px}.tags span{position:absolute;transform:translateX(-50%);background:#ffb02e;color:#000;font-weight:700;border-radius:50%;width:22px;text-align:center}.axis{display:flex;justify-content:space-between;border-top:2px solid var(--line)}</style>',1)
 open('site/index.html','w',encoding='utf-8').write(page)
 for b in B:print(b['name'],b['plan'],b['comp'],b['m'],b['cnt'][b['plan']],b['low'],b['cnt'][b['low']],flag(b))
