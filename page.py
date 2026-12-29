@@ -27,9 +27,9 @@ for e in D['/api/bosses'][0]['encounters']:
 top=lambda key:{b['name'] for b in sorted(B,key=lambda b:-b[key])[:4]}
 hard_t,hard_r=top('td'),top('rd')
 flag=lambda b:' '.join(x for x,s in (('<em>Tank heavy</em>',hard_t),('<em>Raid heavy</em>',hard_r)) if b['name'] in s) or '—'
-summary=tab(['Boss','Plan','Most used team at that count','Fewest seen','Pressure'],
+summary=tab(['Boss','Plan','Most used team at that count','Fewest seen'],
  [['<a href="#b%d">%s</a>'%(i,E(b['name'])),'<strong>%d</strong>'%b['plan'],''.join(map(chip,b['comp'])),
-   '%d (%d kill%s)'%(b['low'],b['cnt'][b['low']],'s'*(b['cnt'][b['low']]>1)),flag(b)] for i,b in enumerate(B)])
+   '%d (%d kill%s)'%(b['low'],b['cnt'][b['low']],'s'*(b['cnt'][b['low']]>1))] for i,b in enumerate(B)])
 damage='<h2>Average damage taken</h2><p>Averages of the 25 kills. “Raid” means everyone except tanks.</p>'+tab(['Boss','Tanks, per second','Raid, per second'],
  [[E(b['name'])]+[n(b['dm'][x]) for x in ('ta','ra')] for b in B])
 import os
@@ -108,7 +108,7 @@ for i,b in enumerate(B):
     guilds=tab(['#','Guild','Time','Healers (HPS)','Tank DTPS','Others DTPS','Deaths'],
      [['<a href="%s">%d</a>'%(E(k['url']),k['rank']),E(k['guild']),t(k['secs']),''.join(chip('%s %s'%(short(p['spec']),n(p['heal']/k['secs']))).replace('#777',col.get(short(p['spec']),'#777')) for p in k['H']),n(k['t']),n(k['r']),k['deaths']] for k in b['K']])
     meters='<p>'+meter('Tank damage',b['td'],[x['td'] for x in B])+meter('Raid damage',b['rd'],[x['rd'] for x in B])+'</p>'
-    out+='<section id=b%d><h2>%s</h2>%s<p><b>Plan %d healers:</b> %s<br>%s. Median kill %s, tanks take %s per second, everyone else %s. Median deaths at the planned count: %g.</p>%s<div class=dd><details><summary>All 25 guilds and their healers</summary>%s</details><details><summary>Damage taken and spikes, all 25 kills</summary>%s</details></div></section>'%(i,E(b['name']),meters,b['plan'],''.join(map(chip,b['comp'])),counts,t(b['dur']),n(b['td']),n(b['rd']),b['deaths'],specs,guilds,through(b) or '<p>Damage detail arrives with the next log pull.</p>')
+    out+='<section id=b%d><h2>%s</h2>%s<p><b>Plan %d healers:</b> %s<br>%s. Median kill %s. Median deaths at the planned count: %g.</p>%s<div class=dd><details><summary>All 25 guilds and their healers</summary>%s</details><details><summary>Damage taken and spikes, all 25 kills</summary>%s</details></div></section>'%(i,E(b['name']),meters,b['plan'],''.join(map(chip,b['comp'])),counts,t(b['dur']),b['deaths'],specs,guilds,through(b) or '<p>Damage detail arrives with the next log pull.</p>')
 css=''':root{color-scheme:light dark;--bg:#f6f3ec;--card:#fffdf8;--fg:#202a27;--line:#d8d0bf;--ac:#2d6b4f}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141a18;--card:#1c2421;--fg:#e8e4d9;--line:#34413c;--ac:#7fd1a8}}
 :root[data-theme=dark]{--bg:#141a18;--card:#1c2421;--fg:#e8e4d9;--line:#34413c;--ac:#7fd1a8}
@@ -162,7 +162,7 @@ document.querySelectorAll('[name=m]').forEach(x=>x.onchange=draw);
 R=R.filter(s=>SP.includes(s));draw();
 </script>"""
 js=js.replace('__D__',json.dumps(data).replace('<','\\u003c')).replace('__S__',json.dumps(specs)).replace('__C__',json.dumps(col))
-page='<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>&lt;Diamond&gt; Healer Playbook</title><meta name="claude:search" content="A Hyjal Summit healer planning sheet for WoW Forever, with suggested healer counts per boss, spec performance and each guild’s healers from fast kills."><style>'+css+'</style><header><img src="__LOGO__" alt="Diamond guild logo"><h1>&lt;Diamond&gt; Healer Playbook</h1></header><p>13 bosses, 25 speed kills each, from Warcraft Logs. <b>Plan</b> is the lowest healer count used in at least 3 of the 25 kills. Pressure marks the 4 highest bosses for damage per second. These are fast guilds’ results, not a guarantee.</p>'+builder+summary+damage+out+js
+page='<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>&lt;Diamond&gt; Healer Playbook</title><meta name="claude:search" content="A Hyjal Summit healer planning sheet for WoW Forever, with suggested healer counts per boss, spec performance and each guild’s healers from fast kills."><style>'+css+'</style><header><img src="__LOGO__" alt="Diamond guild logo"><h1>&lt;Diamond&gt; Healer Playbook</h1></header><p>13 bosses, 25 speed kills each, from Warcraft Logs. <b>Plan</b> is the lowest healer count used in at least 3 of the 25 kills. These are fast guilds’ results, not a guarantee.</p>'+builder+summary+out+js
 page=page.replace('</style>','html:root:root{color-scheme:dark;--bg:#07040d;--card:#150d24;--fg:#fdfcff;--line:#3d2a5e;--ac:#d6bdff}html{background:#07040d}body{background:transparent}html{background-image:radial-gradient(ellipse at top,#2a1150,#07040d 65%);background-attachment:fixed}</style>',1)
 import base64
 page=page.replace('__LOGO__','data:image/png;base64,'+base64.b64encode(open('logo.png','rb').read()).decode())
