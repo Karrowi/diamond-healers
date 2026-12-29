@@ -158,5 +158,14 @@ page,count=re.subn(r'<div class=dd><details><summary>(.*?)</summary>(.*?)</detai
 print('toggle rows:',count)
 page=page.replace('</style>','.dd{display:grid;grid-template-columns:max-content max-content minmax(0,1fr);gap:8px 32px}.dd .tg{border:0;padding:0;margin:0;text-align:left;border-radius:0}.tg::before{content:"▶ "}.tg[aria-expanded=true]::before{content:"▼ "}.pn{grid-column:1/-1;min-width:0}@media(max-width:560px){.dd{grid-template-columns:minmax(0,1fr)}.dd .tg{grid-row:auto}}</style>',1)
 page+='<script>document.addEventListener("click",e=>{const b=e.target.closest(".tg");if(!b)return;const p=b.parentNode.querySelectorAll(".pn")[b.dataset.p];p.hidden=!p.hidden;b.setAttribute("aria-expanded",!p.hidden)})</script>'
+import shutil
+if os.path.isdir('bosses'):shutil.copytree('bosses','site/bosses',dirs_exist_ok=True)
+pics={}
+for e in D['/api/bosses'][0]['encounters']:
+    slug=re.sub(r'[^a-z0-9]+','-',e['name'].lower()).strip('-')
+    pics[e['name']]=['bosses/%s.%s'%(slug,x) for x in ('png','jpg','webp')]+['https://assets.rpglogs.com/img/warcraft/bosses/%d-icon.jpg'%e['id']]
+    print('picture name:',slug)
+page+=("<style>img.boss{width:64px;height:64px;object-fit:cover;border-radius:10px;border:2px solid var(--ac);box-shadow:0 0 10px #8a4dff99;vertical-align:middle;margin-right:12px}h2 img.boss{width:150px;height:150px;border-radius:16px;margin-right:20px}@media(max-width:560px){img.boss{width:44px;height:44px}h2 img.boss{width:90px;height:90px}}</style>"
+ "<script>(()=>{const M="+json.dumps(pics).replace('<','\\u003c')+";function add(){document.querySelectorAll('td,h2').forEach(el=>{const l=M[el.textContent.trim()];if(!l||el.dataset.pic)return;el.dataset.pic=1;const i=new Image();let n=0;i.className='boss';i.alt='';i.onerror=()=>{if(++n<l.length)i.src=l[n];else i.remove()};i.src=l[0];el.prepend(i)})}add();const r=document.getElementById('res');if(r)new MutationObserver(add).observe(r,{childList:true})})()</script>")
 open('site/index.html','w',encoding='utf-8').write(page)
 for b in B:print(b['name'],b['plan'],b['comp'],b['m'],b['cnt'][b['plan']],b['low'],b['cnt'][b['low']],flag(b))
