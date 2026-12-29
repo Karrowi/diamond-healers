@@ -76,7 +76,7 @@ def through(b):
           '<svg viewBox="0 0 600 100" preserveAspectRatio=none style="height:150px">%s<polygon fill="%s" points="%s"/><line x1=0 x2=600 y1="%.1f" y2="%.1f" stroke="#fff" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/></svg>'
           '<div class=axis>%s</div></div>')%(color,title,n(mx),n(avg),tags,bands,color,pts,y,y,''.join('<span>%s</span>'%t(end*i/4) for i in range(5)))
     out+='<h3>Through the fight</h3><p>Taller means more damage. <b style="color:#ffb02e">Orange numbered bars</b> are spikes, matching the list below.</p>'
-    out+=chart('Tank damage',tank,'#ff7ab6')+chart('Raid damage',raid,'#22e6dd')
+    out+=chart('Tank damage',tank,'#ff7ab6')+chart('Raid damage',raid,'#22e6dd')+chart('All damage combined (tanks + raid)',tot,'#b98cff')
     rows=[];prep={}
     for a,z in hot:
         why=C();done={}
