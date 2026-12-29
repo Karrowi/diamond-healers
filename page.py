@@ -39,6 +39,15 @@ spk=json.load(open(SP)) if os.path.exists(SP) else {}
 def meter(label,v,vals):
     lv=1+sum(v>sorted(vals)[i] for i in (3,8))
     return '<span class=m>%s <b>%s</b> %s</span>'%(label,'<i class=d></i>'*lv+'<i class="d e"></i>'*(3-lv),('light','moderate','heavy')[lv-1])
+IDS={}
+for kills in spk.values():
+    for k in kills:IDS.update(k.get('ids',{}))
+def ab(name):
+    i,icon=IDS.get(name,(0,None))
+    if not icon:return E(name)
+    img='<img class=ab src="https://assets.rpglogs.com/img/warcraft/abilities/%s" alt="" onerror="this.remove()">'%E(icon)
+    if i>1:return '<a href="https://www.wowhead.com/forever/spell=%d" target=_blank rel=noopener>%s%s</a>'%(i,img,E(name))
+    return img+E(name)
 def through(b):
     K=[k for k in spk.get(b['name'],[]) if 'heal' in k]
     if not K:return ''
@@ -65,7 +74,7 @@ def through(b):
     out=''
     for name,c,w,extra in (('🛡 Tanks',tank,3,tile('Biggest single hit',n(md(k['hit'] for k in K)),'on a tank')),('⚔ Raid',raid,5,'')):
         out+='<h3>%s</h3><div class=tiles>%s%s%s</div>'%(name,tile('Normal damage',n(sum(c)/end),'per second, whole fight'),tile('Hardest %d seconds'%w,n(peak(c,w)),'per second'),extra)
-    out+='<h3>Where the damage comes from</h3>'+tab(['Damage source','Share','Mostly hits','Biggest hit'],[[E(a),'%d%%'%round(100*v/total),'tanks' if tk[a]>v/2 else 'raid',n(big[a])] for a,v in src.most_common(5)])
+    out+='<h3>Where the damage comes from</h3>'+tab(['Damage source','Share','Mostly hits','Biggest hit'],[[ab(a),'%d%%'%round(100*v/total),'tanks' if tk[a]>v/2 else 'raid',n(big[a])] for a,v in src.most_common(5)])
     def chart(title,c,color):
         mx=max(c) or 1;W=600/end;avg=sum(c)/len(c)
         bands=''.join('<rect fill="#ffb02e55" x="%.1f" width="%.1f" y=0 height=100 />'%(a*W,(z-a)*W) for a,z in hot)
@@ -85,7 +94,7 @@ def through(b):
             for i in range(max(0,a-2),z+2):
                 for key,v in k['heal'].get(str(i),{}).items():
                     spec,spell=key.split('|',1);done.setdefault(spec,C())[spell]+=v
-        cause=', '.join(E(x) for x,_ in why.most_common(2))
+        cause=', '.join(ab(x) for x,_ in why.most_common(2))
         rows.append(['<b>%d</b>'%(len(rows)+1),'%s to %s'%(t(a),t(z)),'%d s'%(z-a),'%s/s (%.1f×)'%(n(max(tot[a:z])),max(tot[a:z])/base),cause])
         for spec,c in done.items():prep.setdefault(spec,[]).append((a,cause,c))
     if not rows:return out+'<p>No spike reaches 1.5× the average damage.</p>'
@@ -95,7 +104,7 @@ def through(b):
         for _,_,c in l:spells.update(c)
         s_=sum(spells.values()) or 1
         out+='<p class=tile>%s Be ready by <b>%s</b>. In spike windows, top kills healed mostly with %s.</p>'%(chip(short(spec)),', '.join(t(max(0,a-2)) for a,_,_ in l),
-            ', '.join('<b>%s</b> (%d%%)'%(E(x),round(100*v/s_)) for x,v in spells.most_common(3)))
+            ', '.join('<b>%s</b> (%d%%)'%(ab(x),round(100*v/s_)) for x,v in spells.most_common(3)))
     return out+'<p><small>From %d speed kills. Spike times shift with kill speed and boss health.</small></p>'%len(K)
 out=''
 for i,b in enumerate(B):
@@ -203,5 +212,7 @@ page+=("<style>img.boss{width:64px;height:64px;object-fit:cover;border-radius:10
  "<script>(()=>{const M="+json.dumps(pics).replace('<','\\u003c')+";function add(){document.querySelectorAll('td,h2').forEach(el=>{const l=M[el.textContent.trim()];if(!l||el.dataset.pic)return;el.dataset.pic=1;const i=new Image();let n=0;i.className='boss';i.alt='';i.onerror=()=>{if(++n<l.length)i.src=l[n];else i.remove()};i.src=l[0];el.prepend(i)})}add();const r=document.getElementById('res');if(r)new MutationObserver(add).observe(r,{childList:true})})()</script>")
 page=page.replace('</style>','i.d{width:1.25em;height:1.4em;padding:0;margin:0 2px;border:0;vertical-align:-.35em;background:url(data:image/png;base64,'+base64.b64encode(open('logo.png','rb').read()).decode()+') center/contain no-repeat}i.d.e{filter:grayscale(1) brightness(.75);opacity:.65}</style>',1)
 page=page.replace('</style>','.pn h3{margin:36px 0 12px;border-top:1px solid var(--line);padding-top:18px}.tiles{display:flex;flex-wrap:wrap;gap:14px}.tile{border:1px solid var(--line);border-radius:12px;padding:12px 18px;line-height:1.8}.tiles .tile{min-width:170px}.tiles small{display:block}.tiles b{font-size:2em}.chart{margin:24px 0 34px}.chart h4{font-size:1.3em;margin:0}.tags{position:relative;height:26px}.tags span{position:absolute;transform:translateX(-50%);background:#ffb02e;color:#000;font-weight:700;border-radius:50%;width:22px;text-align:center}.axis{display:flex;justify-content:space-between;border-top:2px solid var(--line)}</style>',1)
+page=page.replace('</style>','img.ab{width:28px;height:28px;border-radius:6px;border:1px solid var(--line);vertical-align:middle;margin-right:8px}</style>',1)
+page+='<script>window.whTooltips={colorLinks:false,iconizeLinks:false,renameLinks:false}</script><script src="https://wow.zamimg.com/js/tooltips.js"></script>'
 open('site/index.html','w',encoding='utf-8').write(page)
 for b in B:print(b['name'],b['plan'],b['comp'],b['m'],b['cnt'][b['plan']],b['low'],b['cnt'][b['low']],flag(b))

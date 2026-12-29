@@ -243,7 +243,14 @@ def spike_data():
                 try:
                     code, fight = k["report"]["code"], int(k["report"]["fightID"])
                     d = cached("ev_%s_%d" % (code, fight), None, lambda: fight_detail(code, fight))
-                    kills.append(dict(d, secs=k["duration"] / 1000))
+                    d = dict(d, secs=k["duration"] / 1000)
+                    if len(kills) < 2:  # spell IDs and icons: one small query, two reports per boss
+                        def abilities():
+                            q = '{reportData{report(code:%s){masterData{abilities{gameID name icon}}}}}' % json.dumps(code)
+                            found = gql(q)["reportData"]["report"]["masterData"]["abilities"]
+                            return {a["name"]: [a["gameID"], a["icon"]] for a in found if a.get("name")}
+                        d["ids"] = cached("ids_" + code, None, abilities)
+                    kills.append(d)
                 except (KeyError, TypeError, ValueError, IndexError, AttributeError) as err:
                     print("  skipped one log:", repr(err))
     except RuntimeError as err:
